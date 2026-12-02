@@ -1,0 +1,31 @@
+name: Build offline VLESS pilot
+on:
+  push:
+    branches:
+      - pilot/4.6.0-traffic-vless
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run Go tests
+        run: docker build --platform linux/amd64 --progress plain -t netcheck-traffic-vless:4.6.0-pilot .
+      - name: Check executable
+        run: docker run --rm --network none netcheck-traffic-vless:4.6.0-pilot -version
+      - name: Package offline Docker project
+        run: |
+          mkdir -p offline
+          docker save -o offline/netcheck-traffic-vless-4.6.0-amd64.tar netcheck-traffic-vless:4.6.0-pilot
+          sed -e '/^    build: /d' -e '/^    image: /a\    pull_policy: never' compose.yaml > offline/compose.yaml
+          (cd offline && sha256sum netcheck-traffic-vless-4.6.0-amd64.tar compose.yaml > SHA256SUMS)
+          printf '%s\n' 'Offline pilot, Linux amd64. Keep existing NetCheck in DIRECT.' 'Extract into a separate DSM project directory.' 'Verify: sha256sum -c SHA256SUMS' 'Import TAR in Container Manager or use docker load -i netcheck-traffic-vless-4.6.0-amd64.tar' 'Use included compose.yaml to launch the imported image without building.' 'Restrict panel and proxy ports to trusted LAN devices.' > offline/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netcheck-traffic-vless-4.6.0-amd64-offline
+          path: offline/
+          if-no-files-found: error
+          retention-days: 30
