@@ -1,4 +1,4 @@
-name: Build offline VLESS pilot
+name: Build and verify offline NetCheck VLESS
 on:
   push:
     branches:
@@ -12,57 +12,45 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Build and run Go tests
-        run: docker build --platform linux/amd64 --progress plain -t netcheck-traffic-vless:4.6.0-pilot .
-      - name: Check executable
-        run: docker run --rm --network none netcheck-traffic-vless:4.6.0-pilot -version
-      - name: Package offline Docker project
+      - name: Build original Go module and run tests
+        run: docker buildx build --platform linux/amd64 --provenance=false --load --progress plain -t netcheck-vless:latest .
+      - name: Package autonomous installer
         run: |
           mkdir -p offline
-          docker save -o offline/netcheck-traffic-vless-4.6.0-amd64.tar netcheck-traffic-vless:4.6.0-pilot
-          sed -e '/^    build: /d' -e '/^    image: /a\    pull_policy: never' compose.yaml > offline/compose.yaml
-          (cd offline && sha256sum netcheck-traffic-vless-4.6.0-amd64.tar compose.yaml > SHA256SUMS)
-          printf '%s\n' 'Offline pilot, Linux amd64. Keep existing NetCheck in DIRECT.' 'Extract into a separate DSM project directory.' 'Verify: sha256sum -c SHA256SUMS' 'Import TAR in Container Manager or use docker load -i netcheck-traffic-vless-4.6.0-amd64.tar' 'Use included compose.yaml to launch the imported image without building.' 'Restrict panel and proxy ports to trusted LAN devices.' > offline/README.txt
-      - name: Smoke test offline import, panel and persisted data
+          docker run --rm --network none netcheck-vless:latest -version
+          docker save -o offline/netcheck-vless.tar netcheck-vless:latest
+          cp offline-install.sh offline/install.sh
+          cp offline-readme.txt offline/README.txt
+          (cd offline && sha256sum netcheck-vless.tar install.sh README.txt > SHA256SUMS)
+      - name: Verify the actual installer, panel, auth and restart
         run: |
           set -eu
-          cd offline
-          sha256sum -c SHA256SUMS
-          docker image rm netcheck-traffic-vless:4.6.0-pilot
-          docker load -i netcheck-traffic-vless-4.6.0-amd64.tar
-          mkdir -p pilot-data
-          sed -i 's/192\.168\.11\.152/127.0.0.1/g' compose.yaml
-          trap 'docker compose logs; docker compose down' EXIT
-          docker compose config --quiet
-          docker compose up -d --no-build --pull never
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:18090/api/health > health.json; then break; fi
-            sleep 1
-          done
-          python3 -c 'import json; d=json.load(open("health.json")); assert d["running"] is False, d; print(d)'
-          curl -fsS http://127.0.0.1:18090/ > /tmp/vless-panel.html
+          sh -n offline/install.sh
+          docker image rm netcheck-vless:latest
+          trap 'docker logs netcheck-vless || true; docker rm -f netcheck-vless || true' EXIT
+          sudo env GW_BIND=127.0.0.1 sh offline/install.sh
+          curl -fsS http://127.0.0.1:18090/ >/tmp/vless-panel.html
           test -s /tmp/vless-panel.html
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/api/status)" = 401
-          curl -fsS -c /tmp/vless-cookie -H 'Content-Type: application/json' -d '{"password":"CI-test-only-1234"}' http://127.0.0.1:18090/api/login
-          curl -fsS -b /tmp/vless-cookie http://127.0.0.1:18090/api/status > /tmp/vless-status.json
+          curl --fail-with-body -sS -c /tmp/vless-cookie -H 'Content-Type: application/json' -d '{"password":"CI-test-only-1234"}' http://127.0.0.1:18090/api/login
+          curl -fsS -b /tmp/vless-cookie http://127.0.0.1:18090/api/status >/tmp/vless-status.json
           python3 -c 'import json; d=json.load(open("/tmp/vless-status.json")); assert d["settings"]["port"]==18080, d'
-          test -s pilot-data/vless/hwid
-          cp pilot-data/vless/hwid /tmp/vless-hwid
-          docker compose restart
+          sudo test -s offline/data/vless/hwid
+          sudo cp offline/data/vless/hwid /tmp/vless-hwid
+          docker restart netcheck-vless
           for i in $(seq 1 30); do
             if curl -fsS -b /tmp/vless-cookie http://127.0.0.1:18090/api/status >/dev/null; then break; fi
             sleep 1
           done
           curl -fsS -b /tmp/vless-cookie http://127.0.0.1:18090/api/status >/dev/null
-          cmp /tmp/vless-hwid pilot-data/vless/hwid
-          docker compose down
+          sudo cmp /tmp/vless-hwid offline/data/vless/hwid
+          docker rm -f netcheck-vless
           trap - EXIT
-          rm -rf pilot-data health.json
-          sed -i 's/127\.0\.0\.1/192.168.11.152/g' compose.yaml
-          sha256sum -c SHA256SUMS
+          sudo rm -rf offline/data
+          (cd offline && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: netcheck-traffic-vless-4.6.0-amd64-offline
+          name: netcheck-vless-offline
           path: offline/
           if-no-files-found: error
           retention-days: 30
