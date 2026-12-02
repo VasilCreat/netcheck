@@ -1,0 +1,34 @@
+# NetCheck 4 — проект для Container Manager (Synology) или docker compose.
+# Папка проекта, например /volume1/docker/netcheck; данные — в ./data (создайте папку data/updates заранее).
+services:
+  netcheck:
+    build: .
+    image: netcheck-app:latest
+    pull_policy: build
+    restart: unless-stopped
+    network_mode: host            # нужно для сканирования сети, ARP, mDNS/SSDP и iperf3
+    cap_add:
+      - NET_RAW                   # ICMP и ARP из контейнера
+    environment:
+      TZ: Europe/Moscow
+      NETCHECK_PORT: "8088"
+      # токен нужен только при первом запуске — для создания администратора
+      NETCHECK_TOKEN: "${NETCHECK_TOKEN:-}"
+    volumes:
+      - ./data:/data
+    stop_grace_period: 15s
+
+  # Установщик обновлений из веб-интерфейса. Без сети; доступ к Docker есть только у него.
+  # Берёт проверенную NetCheck версию из data/updates: копия настроек и кода → замена файлов → сборка →
+  # запуск → проверка, при сбое — откат. Переезжает вместе с проектом на любой сервер с Docker.
+  updater:
+    build:
+      context: .
+      dockerfile: docker/updater.Dockerfile
+    image: netcheck-updater:latest
+    pull_policy: build
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/project
