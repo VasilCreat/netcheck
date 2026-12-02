@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VLESS-шлюз</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--fg:#14181f;--muted:#667085;--line:#e4e7ec;--accent:#2563eb;--accent-fg:#fff;--ok:#0f7b55;--ok-bg:#e6f4ee;--bad:#c2341d;--bad-bg:#fbeae6;--warn:#9a5b00;--warn-bg:#fdf1dc;--field:#f2f4f7}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0d10;--card:#14171c;--fg:#e8ebf0;--muted:#98a2b3;--line:#262b33;--accent:#5b8cff;--accent-fg:#0b0d10;--ok:#3ccf91;--ok-bg:#16302a;--bad:#ff7a63;--bad-bg:#3a201c;--warn:#f0b04a;--warn-bg:#352a17;--field:#1b1f26}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 10px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.sub{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.tile .t{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.tile .v{font-size:22px;font-weight:700;margin-top:4px;word-break:break-word}
+.tile .v small{font-size:13px;font-weight:500;color:var(--muted)}
+button,.btn{font:inherit;border:0;border-radius:10px;padding:8px 14px;background:var(--accent);color:var(--accent-fg);cursor:pointer;font-weight:600}
+button.ghost{background:var(--field);color:var(--fg)}
+button:disabled{opacity:.5;cursor:default}
+input,textarea{font:inherit;width:100%;background:var(--field);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+textarea{min-height:70px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+@media (max-width:640px){.grid2{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+th{font-size:12px;color:var(--muted);font-weight:500}
+td.num,th.num{text-align:right;white-space:nowrap}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}.tag.bad{background:var(--bad-bg);color:var(--bad)}.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.msg{font-size:13px;margin-left:6px}.msg.err{color:var(--bad)}
+.log{font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;max-height:300px;overflow:auto;background:var(--field);border-radius:10px;padding:10px;margin:0}
+.auth{max-width:380px;margin:12vh auto}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.cur{font-weight:700}
+</style>
+</head>
+<body>
+<main id="app"><div class="sub">Загрузка…</div></main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const mbit = b => (b * 8 / 1e6).toLocaleString('ru-RU', {maximumFractionDigits: b * 8 / 1e6 < 10 ? 1 : 0});
+async function api(p, o) {
+  o = o || {}; if (o.body) o.headers = {'Content-Type': 'application/json'};
+  const r = await fetch(p, Object.assign({credentials: 'same-origin'}, o));
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && p !== '/api/login') { showAuth(true); throw new Error('Нужно войти'); }
+  if (!r.ok) throw new Error(j.error || ('Ошибка ' + r.status));
+  return j;
+}
+let ME = null, ST = null, timer = 0;
+async function boot() {
+  ME = await api('/api/me');
+  if (!ME.authed) return showAuth(ME.password_set);
+  await load(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden) load(true).catch(() => {}); }, 4000);
+}
+function showAuth(set) {
+  clearInterval(timer);
+  $('#app').innerHTML = '<div class="auth card"><h1>VLESS-шлюз</h1><p class="sub">' + (set ? 'Введите пароль панели.' : 'Первый вход: придумайте пароль панели (не короче 8 символов).') + '</p>' +
+    '<form id="lf"><input type="password" id="pw" autocomplete="' + (set ? 'current' : 'new') + '-password" placeholder="Пароль" required minlength="' + (set ? 1 : 8) + '"><div class="row" style="margin-top:10px"><button>' + (set ? 'Войти' : 'Задать пароль') + '</button><span class="msg err" id="lm"></span></div></form></div>';
+  $('#lf').onsubmit = async e => { e.preventDefault(); try { await api('/api/login', {method: 'POST', body: JSON.stringify({password: $('#pw').value})}); boot(); } catch (err) { $('#lm').textContent = err.message; } };
+  $('#pw').focus();
+}
+async function load(quiet) {
+  ST = await api('/api/status');
+  if (quiet && document.activeElement && document.activeElement.closest('form')) { renderLive(); return; }
+  render();
+}
+function stateTag(h) {
+  if (!h.has_sub) return '<span class="tag warn">нет подписки</span>';
+  if (!h.running) return '<span class="tag bad">не работает</span>';
+  if (!h.alive) return '<span class="tag warn">серверы проверяются</span>';
+  return '<span class="tag ok">работает</span>';
+}
+function tiles() {
+  const h = ST.health;
+  return '<div class="tiles">' +
+    '<div class="tile"><div class="t">Состояние</div><div class="v" style="font-size:16px">' + stateTag(h) + '</div><div class="sub">' + esc(h.error || (h.listen ? 'вход ' + h.listen : '')) + '</div></div>' +
+    '<div class="tile"><div class="t">Сервер</div><div class="v" style="font-size:16px">' + esc(h.now || '—') + '</div><div class="sub">живых ' + h.alive + ' из ' + h.total + (h.delay ? ' · лучший ' + h.delay + ' мс' : '') + '</div></div>' +
+    '<div class="tile"><div class="t">Скорость</div><div class="v">' + mbit(h.down_bps) + ' <small>Мбит/с ↓</small></div><div class="sub">↑ ' + mbit(h.up_bps) + ' · пик ' + mbit(ST.peak_bps) + '</div></div>' +
+    '<div class="tile"><div class="t">Соединений</div><div class="v">' + h.conns + '</div><div class="sub">сейчас через шлюз</div></div></div>';
+}
+function renderLive() { const t = $('#tiles'); if (t) t.innerHTML = tiles(); }
+function render() {
+  const s = ST.status, c = ST.settings, sel = (s.mode && s.mode !== 'auto') ? s.mode : '';
+  const srv = (s.servers || []).slice().sort((a, b) => (a.down - b.down) || ((a.delay || 99999) - (b.delay || 99999)));
+  $('#app').innerHTML =
+    '<div class="top"><div><h1>VLESS-шлюз</h1><div class="sub">версия ' + esc(ME.version) + ' · для Keenetic: «Прокси» → адрес этого NAS, порт ' + c.port + '</div></div><button class="ghost" id="out">Выйти</button></div>' +
+    '<div id="tiles">' + tiles() + '</div>' +
+    '<section class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Серверы</h2><div class="row"><button class="ghost" id="tst">Проверить сейчас</button><button class="ghost" id="rl">Обновить подписку</button>' + (sel ? '<button class="ghost" id="auto">Автовыбор</button>' : '') + '</div></div>' +
+    (s.sub_error ? '<p class="msg err" style="margin-left:0">' + esc(s.sub_error) + (s.sub_cached ? ' — работаю по сохранённой копии' : '') + '</p>' : '') +
+    (srv.length ? '<table style="margin-top:8px"><tr><th>Сервер</th><th>Защита</th><th class="num">Задержка</th><th></th></tr>' + srv.map(x =>
+      '<tr><td' + (x.tag === s.now ? ' class="cur"' : '') + '>' + esc(x.tag) + (x.tag === s.now ? ' ← сейчас' : '') + '</td><td>' + esc(x.security) + '</td><td class="num">' +
+      (x.down ? '<span class="tag bad">не отвечает</span>' : x.delay ? '<span class="tag ' + (x.delay < 800 ? 'ok' : x.delay < 2000 ? 'warn' : 'bad') + '">' + x.delay + ' мс</span>' : '—') +
+      '</td><td class="num"><button class="ghost" data-sel="' + esc(x.tag) + '"' + (x.tag === sel ? ' disabled' : '') + '>' + (x.tag === sel ? 'выбран' : 'выбрать') + '</button></td></tr>').join('') + '</table>'
+      : '<p class="sub">Серверов пока нет — укажите подписку ниже.</p>') +
+    '<p class="sub">' + (sel ? 'Выбран вручную. «Автовыбор» вернёт самый быстрый.' : 'Автовыбор: самый быстрый из живых, проверка раз в ' + c.test_min + ' мин.') + '</p></section>' +
+    '<section class="card"><h2>Настройки</h2><form id="sf">' +
+    '<label>Подписка' + (c.has_sub ? ' — задана (' + esc(c.sub_host) + '), вставьте новую, чтобы заменить' : '') + '</label><input id="fSub" type="password" autocomplete="off" placeholder="' + (c.has_sub ? '•••• не менять' : 'https://…') + '">' +
+    '<label>Ссылки vless:// вручную' + (c.has_links ? ' — заданы, вставьте новые, чтобы заменить' : ' (если подписки нет)') + '</label><textarea id="fLinks" placeholder="' + (c.has_links ? '•••• не менять' : 'vless://…') + '"></textarea>' +
+    '<div class="grid2"><div><label>Не брать серверы (регулярное выражение)</label><input id="fEx" value="' + esc(c.exclude) + '"></div>' +
+    '<div><label>Принимать соединения с (адрес роутера; через запятую)</label><input id="fAllow" value="' + esc(c.allow_from) + '" placeholder="192.168.0.1"></div>' +
+    '<div><label>Порт входа</label><input id="fPort" type="number" min="1" max="65535" value="' + c.port + '"></div>' +
+    '<div><label>Проверять серверы, мин / обновлять подписку, ч</label><div class="row" style="flex-wrap:nowrap"><input id="fTest" type="number" min="1" value="' + c.test_min + '"><input id="fRef" type="number" min="1" value="' + c.refresh_hours + '"></div></div>' +
+    '<div><label>Логин входа (пусто — без логина, только по адресу)</label><input id="fUser" autocomplete="off" value="' + esc(c.user) + '"></div>' +
+    '<div><label>Пароль входа' + (c.has_pass ? ' — задан' : '') + '</label><input id="fPass" type="password" autocomplete="new-password" placeholder="' + (c.has_pass ? '•••• не менять' : '') + '"></div></div>' +
+    '<div class="row" style="margin-top:12px"><button>Сохранить</button><span class="msg" id="sm"></span></div></form></section>' +
+    '<section class="card"><h2>Журнал</h2><pre class="log" id="lg">' + esc((ST.log || []).join('\n')) + '</pre></section>' +
+    '<section class="card"><h2>Пароль панели</h2><form id="pf" class="grid2"><div><label>Текущий</label><input type="password" id="pOld" autocomplete="current-password" required></div><div><label>Новый (от 8 символов)</label><input type="password" id="pNew" autocomplete="new-password" minlength="8" required></div><div class="row" style="margin-top:12px"><button>Сменить</button><span class="msg" id="pm"></span></div></form></section>';
+  const lg = $('#lg'); lg.scrollTop = lg.scrollHeight;
+  $('#out').onclick = async () => { await api('/api/logout', {method: 'POST'}); boot(); };
+  $('#tst').onclick = async e => { e.target.disabled = true; e.target.textContent = 'Проверяю…'; try { ST = await api('/api/test', {method: 'POST'}); } catch (err) { alert(err.message); } render(); };
+  $('#rl').onclick = async e => { e.target.disabled = true; try { await api('/api/reload', {method: 'POST'}); setTimeout(() => load(), 3000); } catch (err) { alert(err.message); } };
+  if ($('#auto')) $('#auto').onclick = () => pick('auto');
+  document.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => pick(b.dataset.sel));
+  $('#sf').onsubmit = async e => {
+    e.preventDefault(); const m = $('#sm'); m.className = 'msg'; m.textContent = 'Сохраняю…';
+    const body = {exclude: $('#fEx').value, allow_from: $('#fAllow').value, port: +$('#fPort').value, test_min: +$('#fTest').value, refresh_hours: +$('#fRef').value, user: $('#fUser').value};
+    if ($('#fSub').value.trim()) body.subscription = $('#fSub').value.trim();
+    if ($('#fLinks').value.trim()) body.links = $('#fLinks').value.trim();
+    if ($('#fPass').value) body.pass = $('#fPass').value;
+    try { ST = await api('/api/settings', {method: 'POST', body: JSON.stringify(body)}); render(); $('#sm').textContent = 'Сохранено — шлюз перезапускается'; setTimeout(() => load(), 4000); }
+    catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+  };
+  $('#pf').onsubmit = async e => {
+    e.preventDefault(); const m = $('#pm');
+    try { await api('/api/password', {method: 'POST', body: JSON.stringify({Old: $('#pOld').value, New: $('#pNew').value})}); m.className = 'msg'; m.textContent = 'Пароль сменён'; e.target.reset(); }
+    catch (err) { m.className = 'msg err'; m.textContent = err.message; }
+  };
+}
+async function pick(tag) { try { ST = await api('/api/select', {method: 'POST', body: JSON.stringify({tag})}); render(); } catch (err) { alert(err.message); } }
+boot().catch(e => { $('#app').innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
+</script>
+</body>
+</html>

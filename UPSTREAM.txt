@@ -1,0 +1,21 @@
+Source: VasilCreat/traffic-base
+Commit: d634d05b9e87e86be85e2f7c2e7a8fe060e132ed
+Original blob SHA (before adaptations):
+99e31504118ac34e8b95ed13604a0e8842a72d3f  go.mod
+bc3766073ce4c9aa24af4670697439f765ec9990  go.sum
+9866b11639325e8641b26954851fb6fcd5f0f67c  vless/allow_test.go
+7c4054071dc1aaaea44c485c35d131fe5bd19080  vless/conf.go
+eccd46edb702b63e60ca1bdb1de6f87da614a3f5  vless/demo.go
+8a3cbee4b65f7c9a0659c9e21880a26bc45ed9ee  vless/engine.go
+87688140c04c19ed84cd64ca179bcae2e1dd1bc2  vless/engine_sms.go
+a7c56b49def625992dd9f7e6dc61f26bff96904a  vless/meter.go
+6fbf3f542fe0f393ad76bba0d96fa2f1100e1982  vless/meter_test.go
+57f7f3c4d534e709255264d51a546cca94e67804  vless/pin_test.go
+66fff80f13b9f8246dc522c0e9a8986c9e351cd7  vless/sub.go
+26255597a72c1f082372dddc36335fd4770addec  vless/subinfo.go
+71525af2fba2b8943aae21bdfc13c4188ce0a383  vless/subinfo_test.go
+c0b9463c272bef978f826a5c3150a8221dfbe103  cmd/vlessgw/README.txt
+d096d9765cb7981760c70c776e84d86efb6cb285  cmd/vlessgw/compose.yaml
+5780b0108e5244a14baf49ca7cf7597b218f1d24  cmd/vlessgw/index.html
+e18aa14973abe0fa622043a218816709b2a52adb  cmd/vlessgw/main.go
+d9d9cc8a4e5c8079d80c6a3f204793b127d2c7b3  cmd/vlessgw/mkimage.py

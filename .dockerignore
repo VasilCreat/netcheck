@@ -1,5 +1,2 @@
-data
+pilot-data
 .git
-*.zip
-**/__pycache__
-netcheck-data

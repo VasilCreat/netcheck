@@ -1,0 +1,16 @@
+# VLESS-шлюз для Keenetic — Synology Container Manager → Проект → Создать → этот файл.
+# Перед запуском: создайте папку /volume1/docker/vlessgw (File Station → docker → Создать папку).
+services:
+  vlessgw:
+    image: vlessgw:1.0.0          # сначала: Container Manager → Образ → Импорт → vlessgw-1.0.0-amd64.tar
+    container_name: vlessgw
+    network_mode: host            # нужен «host»: шлюз должен видеть настоящий адрес роутера
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Moscow
+      - GW_PANEL=:8090            # панель шлюза: http://192.168.0.8:8090
+    volumes:
+      - /volume1/docker/vlessgw:/data
+    logging:
+      driver: json-file
+      options: { max-size: "2m", max-file: "2" }

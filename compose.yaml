@@ -1,0 +1,24 @@
+services:
+  traffic-vless:
+    build: .
+    image: netcheck-traffic-vless:4.6.0-pilot
+    container_name: netcheck-traffic-vless-pilot
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      GW_DATA: /data
+      GW_PANEL: "192.168.11.152:18090"
+      GW_LISTEN: "192.168.11.152"
+    volumes:
+      - ./pilot-data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
