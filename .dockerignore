@@ -1,5 +1,4 @@
 data
 .git
-*.zip
-**/__pycache__
-netcheck-data
+*.pyc
+__pycache__
